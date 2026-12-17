@@ -1,0 +1,19 @@
+{
+    "name": "arcade-clones-baldosas",
+    "version": "0.3.1",
+    "description": "Convierte baldosas pintadas en el tilemap en sprites, automáticamente al cargar cada mapa",
+    "dependencies": {
+        "device": "*"
+    },
+    "files": [
+        "README.md",
+        "clones.ts"
+    ],
+    "testFiles": [
+        "test.ts"
+    ],
+    "supportedTargets": [
+        "arcade"
+    ],
+    "preferredEditor": "blocksprj"
+}
