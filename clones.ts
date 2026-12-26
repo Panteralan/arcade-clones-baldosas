@@ -3,8 +3,15 @@
  * (monedas, enemigos, cofres...) cada vez que se carga el mapa.
  */
 //% color="#4a8a2b" icon="" block="Clones"
-//% groups='["Convertir", "Eventos", "Avanzado"]'
+//% groups='["Convertir", "Eventos", "Animar", "Una sola vez", "Avanzado"]'
 namespace clones {
+    export enum ModoAnimacion {
+        //% block="repitiéndose"
+        Repetir,
+        //% block="una vez y quedarse en el último cuadro"
+        UnaVez
+    }
+
     class Regla {
         constructor(
             public baldosa: Image,
@@ -12,6 +19,10 @@ namespace clones {
             public tipo: number,
             public debajo: Image
         ) { }
+    }
+
+    class AnimacionDeTipo {
+        constructor(public tipo: number, public cuadros: Image[], public ms: number) { }
     }
 
     class EventoCreado {
@@ -22,6 +33,12 @@ namespace clones {
     class Registro {
         public sprite: Sprite;
         public vivo = true;
+        // animación propia de este clon (la que le dio "animar clon")
+        public cuadros: Image[] = null;
+        public ms = 100;
+        public repetir = true;
+        // si ya se usó (para "es la primera vez que se usa")
+        public usado = false;
         constructor(
             public mapa: tiles.TileMapData,
             public imagen: Image,
@@ -33,6 +50,7 @@ namespace clones {
 
     let reglas: Regla[] = [];
     let eventos: EventoCreado[] = [];
+    let animacionesDeTipo: AnimacionDeTipo[] = [];
     let registros: Registro[] = [];
     let recordar = true;
     let ultimoMapa: tiles.TileMapData = null;
@@ -93,6 +111,14 @@ namespace clones {
         const clon = sprites.create(r.imagen, r.tipo);
         tiles.placeOnTile(clon, tiles.getTileLocation(r.col, r.fila));
         r.sprite = clon;
+        if (r.usado) clon.data[CLAVE_USADO] = true;
+        if (r.cuadros) {
+            // vuelve con su propia animación (o quieto en el último cuadro)
+            if (r.repetir) animation.runImageAnimation(clon, r.cuadros, r.ms, true);
+        } else {
+            const a = animacionDeTipo(r.tipo);
+            if (a) animation.runImageAnimation(clon, a.cuadros, a.ms, true);
+        }
         for (const e of eventos) {
             if (e.tipo == r.tipo) e.handler(clon);
         }
@@ -127,6 +153,23 @@ namespace clones {
         }
     }
 
+    const CLAVE_USADO = "clones_usado";
+
+    function registroDe(clon: Sprite): Registro {
+        if (!clon) return null;
+        for (const r of registros) {
+            if (r.sprite === clon) return r;
+        }
+        return null;
+    }
+
+    function animacionDeTipo(tipo: number): AnimacionDeTipo {
+        for (const a of animacionesDeTipo) {
+            if (a.tipo == tipo) return a;
+        }
+        return null;
+    }
+
     function agregar(r: Regla) {
         iniciar();
         // si ya había una regla para esa baldosa, se reemplaza
@@ -156,6 +199,7 @@ namespace clones {
     //% baldosa.shadow=tileset_tile_picker baldosa.decompileIndirectFixedInstances=true
     //% debajo.shadow=tileset_tile_picker debajo.decompileIndirectFixedInstances=true
     //% tipo.shadow=spritekind
+    //% help=github:arcade-clones-baldosas/docs/convertir
     //% group="Convertir" weight=100
     export function convertir(baldosa: Image, tipo: number, debajo: Image) {
         agregar(new Regla(baldosa, null, tipo, debajo));
@@ -172,6 +216,7 @@ namespace clones {
     //% imagen.shadow=screen_image_picker
     //% tipo.shadow=spritekind
     //% inlineInputMode=external
+    //% help=github:arcade-clones-baldosas/docs/convertir-con-imagen
     //% group="Convertir" weight=90
     export function convertirConImagen(baldosa: Image, imagen: Image, tipo: number, debajo: Image) {
         agregar(new Regla(baldosa, imagen, tipo, debajo));
@@ -187,6 +232,7 @@ namespace clones {
     //% debajo.shadow=tileset_tile_picker debajo.decompileIndirectFixedInstances=true
     //% tipo.shadow=spritekind
     //% inlineInputMode=external
+    //% help=github:arcade-clones-baldosas/docs/convertir-lista
     //% group="Convertir" weight=80
     export function convertirLista(baldosas: Image[], tipo: number, debajo: Image) {
         for (const b of baldosas) {
@@ -202,9 +248,144 @@ namespace clones {
     //% block="al crear clon de tipo $tipo"
     //% tipo.shadow=spritekind
     //% draggableParameters="reporter"
+    //% help=github:arcade-clones-baldosas/docs/al-crear
     //% group="Eventos" weight=70
     export function alCrear(tipo: number, handler: (clon: Sprite) => void) {
         eventos.push(new EventoCreado(tipo, handler));
+    }
+
+    /**
+     * Todos los clones de este tipo aparecen con esta animación, repitiéndose
+     * (por ejemplo, monedas que giran o antorchas que titilan).
+     * Un clon al que después se le da otra animación con "animar clon" usa esa.
+     */
+    //% blockId=clones_animar_tipo
+    //% block="animar clones de tipo $tipo con $cuadros cada $ms ms"
+    //% tipo.shadow=spritekind
+    //% cuadros.shadow=animation_editor
+    //% ms.shadow=timePicker ms.defl=200
+    //% inlineInputMode=inline
+    //% help=github:arcade-clones-baldosas/docs/animar-tipo
+    //% group="Animar" weight=69
+    export function animarTipo(tipo: number, cuadros: Image[], ms: number) {
+        if (!cuadros || cuadros.length == 0) return;
+        let a = animacionDeTipo(tipo);
+        if (a) {
+            a.cuadros = cuadros;
+            a.ms = ms;
+        } else {
+            a = new AnimacionDeTipo(tipo, cuadros, ms);
+            animacionesDeTipo.push(a);
+        }
+        // los clones de ese tipo que ya están en pantalla también se animan
+        for (const r of registros) {
+            if (r.sprite && r.tipo == tipo && !r.cuadros && !(r.sprite.flags & sprites.Flag.Destroyed)) {
+                animation.runImageAnimation(r.sprite, cuadros, ms, true);
+            }
+        }
+    }
+
+    /**
+     * Le da una animación a este clon solo (no a los demás de su tipo).
+     * "una vez y quedarse en el último cuadro" sirve para un cofre que se abre
+     * o una palanca que se baja: queda así, aunque el jugador salga del mapa
+     * y vuelva.
+     */
+    //% blockId=clones_animar_clon
+    //% block="animar clon $clon con $cuadros cada $ms ms $modo"
+    //% clon.shadow=variables_get clon.defl=otherSprite
+    //% cuadros.shadow=animation_editor
+    //% ms.shadow=timePicker ms.defl=100
+    //% modo.defl=clones.ModoAnimacion.UnaVez
+    //% inlineInputMode=inline
+    //% help=github:arcade-clones-baldosas/docs/animar-clon
+    //% group="Animar" weight=68
+    export function animarClon(clon: Sprite, cuadros: Image[], ms: number, modo: ModoAnimacion = ModoAnimacion.UnaVez) {
+        if (!clon || !cuadros || cuadros.length == 0) return;
+        const repetir = modo == ModoAnimacion.Repetir;
+        animation.stopAnimation(animation.AnimationTypes.ImageAnimation, clon);
+        animation.runImageAnimation(clon, cuadros, ms, repetir);
+        const r = registroDe(clon);
+        if (r) {
+            r.cuadros = cuadros;
+            r.ms = ms;
+            r.repetir = repetir;
+            // al volver al mapa, si no se repite, aparece en el último cuadro
+            r.imagen = repetir ? cuadros[0] : cuadros[cuadros.length - 1];
+        }
+    }
+
+    /**
+     * Cambia la imagen de este clon solo y la recuerda
+     * (por ejemplo, una palanca arriba que pasa a estar abajo).
+     */
+    //% blockId=clones_cambiar_imagen
+    //% block="cambiar imagen del clon $clon a $imagen"
+    //% clon.shadow=variables_get clon.defl=otherSprite
+    //% imagen.shadow=screen_image_picker
+    //% help=github:arcade-clones-baldosas/docs/cambiar-imagen
+    //% group="Animar" weight=67
+    export function cambiarImagen(clon: Sprite, imagen: Image) {
+        if (!clon || !imagen) return;
+        animation.stopAnimation(animation.AnimationTypes.ImageAnimation, clon);
+        clon.setImage(imagen);
+        const r = registroDe(clon);
+        if (r) {
+            r.imagen = imagen;
+            r.cuadros = [imagen];
+            r.repetir = false;
+        }
+    }
+
+    /**
+     * Verdadero solo la primera vez que se pregunta por este clon; desde ahí
+     * queda "usado". Ponelo en un "si" dentro del evento de tocar o de
+     * interactuar: así un cofre se abre una sola vez. Cada clon lleva su
+     * propia cuenta, y se recuerda al salir del mapa y volver.
+     */
+    //% blockId=clones_primera_vez
+    //% block="es la primera vez que se usa $clon"
+    //% clon.shadow=variables_get clon.defl=otherSprite
+    //% help=github:arcade-clones-baldosas/docs/primera-vez
+    //% group="Una sola vez" weight=66
+    export function primeraVez(clon: Sprite): boolean {
+        if (!clon || yaFueUsado(clon)) return false;
+        marcarUsado(clon, true);
+        return true;
+    }
+
+    /**
+     * Verdadero si este clon ya fue usado (por "es la primera vez que se usa"
+     * o por "marcar clon como usado"). Sirve, por ejemplo, para decir
+     * "El cofre está vacío".
+     */
+    //% blockId=clones_ya_usado
+    //% block="$clon ya fue usado"
+    //% clon.shadow=variables_get clon.defl=otherSprite
+    //% help=github:arcade-clones-baldosas/docs/ya-fue-usado
+    //% group="Una sola vez" weight=65
+    export function yaFueUsado(clon: Sprite): boolean {
+        if (!clon) return false;
+        const r = registroDe(clon);
+        if (r) return r.usado;
+        return !!clon.data[CLAVE_USADO];
+    }
+
+    /**
+     * Marca este clon como usado o sin usar. Con "no" se puede volver a usar
+     * (por ejemplo, una palanca que se puede subir y bajar).
+     */
+    //% blockId=clones_marcar_usado
+    //% block="marcar clon $clon como usado $usado"
+    //% clon.shadow=variables_get clon.defl=otherSprite
+    //% usado.shadow=toggleYesNo usado.defl=true
+    //% help=github:arcade-clones-baldosas/docs/marcar-usado
+    //% group="Una sola vez" weight=64
+    export function marcarUsado(clon: Sprite, usado: boolean) {
+        if (!clon) return;
+        clon.data[CLAVE_USADO] = usado;
+        const r = registroDe(clon);
+        if (r) r.usado = usado;
     }
 
     /**
@@ -213,6 +394,7 @@ namespace clones {
     //% blockId=clones_dejar
     //% block="dejar de convertir baldosas $baldosa"
     //% baldosa.shadow=tileset_tile_picker baldosa.decompileIndirectFixedInstances=true
+    //% help=github:arcade-clones-baldosas/docs/dejar-de-convertir
     //% group="Avanzado" weight=60
     export function dejarDeConvertir(baldosa: Image) {
         for (let i = 0; i < reglas.length; i++) {
@@ -231,6 +413,7 @@ namespace clones {
     //% blockId=clones_recordar
     //% block="recordar clones de cada mapa $activar"
     //% activar.shadow=toggleOnOff activar.defl=true
+    //% help=github:arcade-clones-baldosas/docs/recordar-clones
     //% group="Avanzado" weight=50
     export function recordarClones(activar: boolean) {
         recordar = activar;
@@ -248,6 +431,7 @@ namespace clones {
      */
     //% blockId=clones_olvidar_otros
     //% block="olvidar clones de otros mapas"
+    //% help=github:arcade-clones-baldosas/docs/olvidar-otros-mapas
     //% group="Avanzado" weight=40
     export function olvidarOtrosMapas() {
         for (let i = registros.length - 1; i >= 0; i--) {
